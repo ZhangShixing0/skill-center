@@ -33,6 +33,18 @@
 .finder-empty h2{font-size:20px;margin:0 0 10px;font-weight:600}
 .finder-empty p{max-width:70ch;color:var(--muted);margin:0 0 20px}
 .finder-empty .button{margin:0 10px 8px 0}
+.finder-choice-actions:not(:empty), .phrase-editor, .remembered-phrases { margin-block: 16px; }
+.finder-choice-actions button + button, .phrase-editor button + button { margin-inline-start: 12px; }
+.phrase-editor { padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.phrase-editor h2 { margin: 0; font-size: 18px; }
+.phrase-text { border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.phrase-editor label { display: block; margin-bottom: 6px; font-weight: 600; }
+.phrase-editor select { display: block; width: 100%; max-width: 40rem; min-height: 44px; }
+.remembered-phrases summary { cursor: pointer; color: var(--accent); padding-block: 8px; }
+.remembered-phrases ul { list-style: none; padding: 0; }
+.remembered-phrases li { padding-block: 6px; overflow-wrap: anywhere; }
+.remembered-phrases button { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
+.remembered-phrases small { color: var(--muted); }
 .task-incoming{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0 0 20px}
 .task-incoming[hidden]{display:none}
 .task-incoming h2{font-size:16px;font-weight:600;margin:0 0 8px}

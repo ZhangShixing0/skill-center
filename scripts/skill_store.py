@@ -34,7 +34,7 @@ PUBLIC_LOCALIZATIONS_PATH = (
 WORKFLOWS_PATH = SKILL_ROOT / "assets" / "catalog" / "workflows.json"
 LOCAL_WORKFLOWS_PATH = CENTER_HOME / "data" / "workflows.local.json"
 SCAN_SOURCES_TEMPLATE_PATH = SKILL_ROOT / "assets" / "config" / "scan-sources.example.json"
-DATABASE_SCHEMA_VERSION = 5
+DATABASE_SCHEMA_VERSION = 6
 DATABASE_FAMILY = "codex-skill-center-v2"
 
 VALID_CLASSIFICATIONS = {
@@ -345,6 +345,11 @@ def init_db(connection: sqlite3.Connection) -> None:
             discovered_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             is_present INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS task_phrases (
+            phrase TEXT PRIMARY KEY NOT NULL,
+            skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+            skill_name TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS usage_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1641,6 +1646,68 @@ def _locations(connection: sqlite3.Connection, item: dict[str, Any]) -> list[dic
             (item["id"],),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def task_finder_data(*, include_skills: bool = True) -> dict[str, list]:
+    with connect_readonly() as connection:
+        choices = []
+        for row in connection.execute(
+            "SELECT p.*, s.is_present, s.path, s.name FROM task_phrases p "
+            "JOIN skills s ON s.id=p.skill_id ORDER BY p.phrase"
+        ):
+            available = (
+                row["is_present"] and row["name"] == row["skill_name"]
+                and (Path(row["path"]) / "SKILL.md").is_file()
+            )
+            choices.append({
+                "phrase": row["phrase"], "skill_id": row["skill_id"],
+                "skill_name": row["skill_name"], "available": bool(available),
+            })
+        if not include_skills:
+            return {"choices": choices}
+        metadata, localizations = _public_localizations()
+        rows = connection.execute(
+            "SELECT * FROM skills WHERE is_present=1 ORDER BY is_primary DESC, name, id"
+        )
+        # Recheck indexed locations only. A removed file must not appear in the picker
+        # or recommendations even when it was uninstalled since the last full scan.
+        skills = [
+            _with_public_display(dict(row), metadata, localizations)
+            for row in rows if (Path(row["path"]) / "SKILL.md").is_file()
+        ]
+    return {"skills": skills, "choices": choices}
+
+
+def _task_phrase(value: str) -> str:
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 2000:
+        raise ValueError("叫法需要包含 1 到 2000 个字符。")
+    return value.strip()
+
+
+def save_task_phrase(phrase: str, skill_id: str, skill_name: str) -> dict[str, str]:
+    phrase = _task_phrase(phrase)
+    if not isinstance(skill_id, str) or not isinstance(skill_name, str):
+        raise ValueError("请选择已安装的 Skill。")
+    with connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT path FROM skills WHERE id=? AND name=? AND is_present=1",
+            (skill_id, skill_name),
+        ).fetchone()
+        if not row or not (Path(row["path"]) / "SKILL.md").is_file():
+            raise ValueError("这项 Skill 已不可用。请重新查找并改选。")
+        connection.execute(
+            "INSERT INTO task_phrases(phrase, skill_id, skill_name) VALUES(?, ?, ?) "
+            "ON CONFLICT(phrase) DO UPDATE SET skill_id=excluded.skill_id, skill_name=excluded.skill_name",
+            (phrase, skill_id, skill_name),
+        )
+    return {"phrase": phrase, "skill_id": skill_id, "skill_name": skill_name}
+
+
+def delete_task_phrase(phrase: str) -> dict[str, bool]:
+    with connect() as connection:
+        connection.execute("DELETE FROM task_phrases WHERE phrase=?", (_task_phrase(phrase),))
+    return {"deleted": True}
 
 
 def list_skills(

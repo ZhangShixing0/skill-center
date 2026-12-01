@@ -27,7 +27,7 @@
     for(const t of query.match(/[a-z][a-z0-9_-]{2,}/g)||[])if(!stop.has(t))set.add(t);
     return [...set].slice(0,40);
   }
-  function recommend(skills,query){
+  function matchByPurpose(skills,query){
     const q=positiveText(String(query||'').slice(0,2000));if(!q)return [];
     const available=new Set((skills||[]).filter(s=>s?.is_present).map(base));
     const terms=tokens(q),matched=routes.filter(r=>r.test.test(q)&&(!r.guard||r.guard(q))&&r.skills.some(name=>available.has(name))),byName=new Map();
@@ -66,5 +66,18 @@
     }
     return [...byName.values()].sort((a,b)=>b.score-a.score||String(a.skill.name).localeCompare(String(b.skill.name))).slice(0,3);
   }
-  return {recommend,positiveText};
+  const rememberedReason = '这是你上次为这句话选的 Skill';
+  function recommend(skills, query, choice) {
+    const matches = matchByPurpose(skills, query);
+    if (!choice || choice.phrase !== String(query || '').trim()) return matches;
+    // Bind to the chosen installation, including its technical name in case the
+    // directory has been reused. Never transfer a preference to a namesake.
+    const selected = (skills || []).find(skill => skill?.is_present &&
+      skill.id === choice.skill_id && skill.name === choice.skill_name);
+    if (!selected) return matches;
+    return [{
+      skill: selected, reason: rememberedReason, basis: '本机保存的叫法',
+    }, ...matches.filter(match => base(match.skill) !== base(selected))].slice(0, 3);
+  }
+  return {recommend,positiveText,rememberedReason};
 });

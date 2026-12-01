@@ -25,6 +25,29 @@ Skill Center 把能力库存、用途说明与任务准备放在一起。你可�
 
 ## 先看演示
 
+### 让工作台记住自己的叫法
+
+下面是只安装仓库三个示例时，在“按任务找能力”页面得到的结果。修复前的对照来自 [81a9cd7](https://github.com/ZhangShixing0/skill-center/tree/81a9cd7d188204533f9e82d645ef681c20b4f8d9)。
+
+| 状态 | 输入原文 | 工作台实际推荐 |
+| --- | --- | --- |
+| 修复前 | 调研项目管理工具市场，比较竞品与替代方案 | `market-research` |
+| 修复前，以及新版尚未保存时 | 看看别人都怎么做、怎么收费 | 0 个候选 |
+| 新版保存后，关闭浏览器和服务再打开 | 看看别人都怎么做、怎么收费 | 第一项 `market-research`，理由是“这是你上次为这句话选的 Skill” |
+| 同一次重启后，输入未保存的近义句 | 想知道同行是怎样做的、价格怎么定 | 0 个候选 |
+
+在仓库根目录运行下面的命令。首次使用一个新目录，演示会放入三个示例。以后用同一个目录启动，就能找回自己的选择。
+
+```sh
+python scripts/demo.py --profile "~/.skill-center-phrase-demo" --open
+```
+
+1. 点击“按任务找能力”，粘贴 `看看别人都怎么做、怎么收费` 并查找。在空结果中点击“我想用的是这个 Skill”。
+2. 选择 `market-research`，点“保存并准备任务”。准备页会带入刚才的原句。已有不同目标的草稿时，点“改用这个新目标”可保留原材料。
+3. 在终端按 Ctrl+C，关闭页面，用同一条命令重启。再搜原句即可看到第一项和理由。点“改选 Skill”可换成另一项。点“删除这条叫法”后，三个示例中这句话又回到 0 个候选。忘了原句时可以展开“记住的叫法”。
+
+在另一轮界面验证中，加装同样匹配“收费”的 `pricing-notes` 后，原句依次推荐 `market-research`、`pricing-notes`。卸载 `market-research` 后，同一句只返回 `pricing-notes`。上述流程在准备页生成了执行说明，**实际调用 Codex 0 次**，使用记录也是 0。安装开发依赖后，运行 `node tests/remembered-phrases.cjs` 可在临时目录重放保存、重启、改选、删除和卸载。[浏览器验证脚本](tests/remembered-phrases.cjs)
+
 ### 加装一个 Skill，原来的候选还在吗？
 
 我用 `market pricing benchmark` 查找自定义 Skill `rate-check`，它的用途描述是 “Compare pricing benchmark data from vendors.”。接着装入 `market-research`，再查同一句话。
@@ -105,7 +128,7 @@ git clone https://github.com/ZhangShixing0/skill-center.git ~/.codex/skills/skil
 | 能力 | 当前行为 |
 | --- | --- |
 | 能力库 | 搜索、分类、来源筛选、收藏与就地详情 |
-| 按任务查找 | 本地用途规则与名称/描述匹配，提供依据；没有接入模型推理 |
+| 按任务查找 | 同一句话优先推荐亲自选定的已安装 Skill，其余候选按本地用途规则和文字匹配 |
 | 任务准备 | 原文带入、可编辑执行说明、显式草稿、复制与 TXT 下载 |
 | 来源与库存 | 预览扫描范围、区分来源与作者归属、重复位置和已移除记录 |
 | 版本与回顾 | 已观察内容版本、部分差异、可选调用记录与反馈 |
@@ -116,6 +139,8 @@ git clone https://github.com/ZhangShixing0/skill-center.git ~/.codex/skills/skil
 ## 安全与数据
 
 资料与代码是否适合执行，仍需要用户和 Agent 核对。来源标签不等同于安全审计。数据库与个人配置留在运行目录；草稿由用户明确保存到浏览器。分享诊断或截图前请检查其中的路径与内容。
+
+点击“保存并准备任务”才会把这句话和所选 Skill 的安装标识写入本机 SQLite 数据库。普通搜索留在浏览器里。保存的叫法按原文匹配，忽略首尾空白，可随时改选或删除。
 
 详见 [安全与数据边界](SECURITY.md)、[结构与维护](docs/architecture.md) 和 [来源与许可](docs/third-party-notices.md)。
 

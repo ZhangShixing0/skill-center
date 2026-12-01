@@ -59,6 +59,19 @@ check('a busy query keeps curated results first and caps the list', () => {
   assert.equal(new Set(results.map(r => r.skill.name)).size, 3);
 });
 check('maximum three',()=>assert.ok(M.recommend(skills,'README 网页 市场').length<=3));
+check('only the exact saved phrase pins its current installation and keeps two normal alternatives', () => {
+  const target = {name: 'custom-review', id: 'chosen', is_present: 1};
+  const catalog = [...skills, target, {...target, id:'other-copy'}];
+  const phrase = 'README 网页 市场';
+  const choice = {phrase, skill_id: target.id, skill_name: target.name};
+  const plain = M.recommend(catalog, phrase);
+  const pinned = M.recommend(catalog, ' ' + phrase + ' ', choice);
+  assert.deepEqual(pinned.map(c => c.skill.id), [target.id, ...plain.slice(0, 2).map(c => c.skill.id)]);
+  assert.equal(pinned[0].reason, M.rememberedReason);
+  assert.deepEqual(M.recommend(catalog, phrase + '。', choice), M.recommend(catalog, phrase + '。'));
+  assert.deepEqual(M.recommend(catalog.filter(s => s.id !== target.id), phrase, choice), plain);
+  assert.deepEqual(M.recommend([...skills, {...target, name:'replacement'}], phrase, choice), plain);
+});
 check('curated source',()=>assert.equal(B.guideFor(skills[0]).kind,'curated'));
 check('generic source',()=>assert.equal(B.guideFor({name:'custom'}).kind,'generic'));
 check('required goal',()=>assert.equal(B.build(skills[0],{}),''));

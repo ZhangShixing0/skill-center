@@ -587,7 +587,7 @@ class SkillStoreV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "newer than this package supports"):
             store.connect()
 
-    def test_schema_v5_migration_preserves_existing_usage(self) -> None:
+    def test_legacy_schema_migration_preserves_existing_usage(self) -> None:
         store.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(store.DB_PATH)
         try:
@@ -685,7 +685,7 @@ class SkillStoreV2Tests(unittest.TestCase):
                 "SELECT COUNT(*) FROM skill_versions WHERE skill_id='legacy-alpha'"
             ).fetchone()[0]
 
-        self.assertEqual(version, 5)
+        self.assertEqual(version, store.DATABASE_SCHEMA_VERSION)
         self.assertEqual(usage_count, 20)
         self.assertTrue(
             {
@@ -706,6 +706,31 @@ class SkillStoreV2Tests(unittest.TestCase):
         )
         self.assertTrue({"last_seen_at", "removed_at"}.issubset(skill_columns))
         self.assertEqual(version_count, 0)
+
+    def test_v5_upgrade_and_task_phrase_identity(self) -> None:
+        store.scan_skills()
+        alpha = next(s for s in store.list_skills() if s["name"] == "alpha")
+        with store.connect() as connection:
+            connection.execute("DROP TABLE task_phrases")
+            connection.execute("UPDATE app_meta SET value='5' WHERE key='schema_version'")
+        # An existing v5 profile follows this path on a normal service restart.
+        store.reconcile_missing_skills()
+        self.assertEqual(store.task_finder_data(include_skills=False)["choices"], [])
+        store.save_task_phrase("  my wording  ", alpha["id"], "alpha")
+        for invalid in ("", " " * 3, "x" * 2001, None):
+            with self.assertRaises(ValueError):
+                store.save_task_phrase(invalid, alpha["id"], "alpha")
+        with self.assertRaises(ValueError):
+            store.save_task_phrase("my wording", alpha["id"], "another-name")
+        (Path(alpha["path"]) / "SKILL.md").unlink()
+        with self.assertRaises(ValueError):
+            store.save_task_phrase("my wording", alpha["id"], "alpha")
+        data = store.task_finder_data()
+        self.assertTrue(any(item["name"] == "alpha" for item in data["skills"]))  # another installation
+        self.assertNotIn(alpha["id"], [item["id"] for item in data["skills"]])
+        self.assertEqual(data["choices"], [{"phrase": "my wording", "skill_id": alpha["id"],
+                                           "skill_name": "alpha", "available": False}])
+        self.assertEqual(store.list_usage_events(), [])
 
     def test_uninstalled_skill_is_reconciled_and_history_remains_readable(self) -> None:
         transient = self.codex_home / "skills" / "transient"
