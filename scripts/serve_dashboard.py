@@ -21,6 +21,7 @@ from skill_store import (
     apply_classifications,
     classification_review,
     create_proposal,
+    delete_task_phrase,
     get_skill_detail,
     insights,
     install_dashboard_files,
@@ -38,12 +39,14 @@ from skill_store import (
     save_project_roots_and_scan,
     save_scan_sources,
     save_scan_sources_and_scan,
+    save_task_phrase,
     scan_skills,
     scan_sources_overview,
     set_classification,
     shareable_scan_sources_template,
     snapshot_diff,
     summary,
+    task_finder_data,
 )
 
 RUNTIME_STATE_PATH = CENTER_HOME / "data" / "server-runtime.json"
@@ -84,7 +87,7 @@ class SkillCenterHandler(BaseHTTPRequestHandler):
         parsed = urlparse(f"//{host}")
         return parsed.hostname in {"127.0.0.1", "localhost", "::1"}
 
-    def _write_authorized(self) -> bool:
+    def _session_authorized(self) -> bool:
         token = str(getattr(self.server, "session_token", ""))
         header_token = self.headers.get("X-Skill-Center-Token", "")
         cookie = SimpleCookie()
@@ -180,6 +183,11 @@ class SkillCenterHandler(BaseHTTPRequestHandler):
         try:
             if parsed.path == "/api/health":
                 self._json({"status": "ok", "service": "Codex Skill Center"})
+            elif parsed.path in {"/api/task-finder", "/api/task-phrases"}:
+                if self._session_authorized():
+                    self._json(task_finder_data(include_skills=parsed.path == "/api/task-finder"))
+                else:
+                    self._json({"error": "请重新打开工作台以读取本机叫法。"}, HTTPStatus.FORBIDDEN)
             elif parsed.path == "/api/summary":
                 self._json(summary(query.get("scope", ["all"])[0]))
             elif parsed.path == "/api/skills":
@@ -245,6 +253,9 @@ class SkillCenterHandler(BaseHTTPRequestHandler):
                 self.end_headers()
             else:
                 self._serve_static(parsed.path)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            # The browser closed while a local read was finishing.
+            return
         except (ValueError, KeyError) as exc:
             self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
         except Exception as exc:
@@ -254,7 +265,7 @@ class SkillCenterHandler(BaseHTTPRequestHandler):
         if not self._loopback_request():
             self._json({"error": "invalid host"}, HTTPStatus.MISDIRECTED_REQUEST)
             return
-        if not self._write_authorized():
+        if not self._session_authorized():
             self._json(
                 {
                     "error": "This write request is not authorized for the local session.",
@@ -269,6 +280,10 @@ class SkillCenterHandler(BaseHTTPRequestHandler):
             payload = self._body()
             if parsed.path == "/api/scan":
                 self._json(self._run_scan(scan_skills))
+            elif parsed.path == "/api/task-phrases":
+                self._json(save_task_phrase(payload.get("phrase"), payload.get("skill_id"), payload.get("skill_name")))
+            elif parsed.path == "/api/task-phrases/delete":
+                self._json(delete_task_phrase(payload.get("phrase")))
             elif parsed.path == "/api/usage":
                 self._json(
                     record_usage(

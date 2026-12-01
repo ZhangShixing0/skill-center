@@ -54,7 +54,19 @@
   const icon=s=>/voice|audio/.test(s.name)?'mic':/video|image|html|figure/.test(s.name)?'image':/research|investigation|market|paper/.test(s.name)?'compass':/github|code|app|frontend/.test(s.name)?'code':'book';
   const safeURL=value=>{try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:'';}catch{return '';}};
   function searchItem(s){return {...s,display_name:`${title(s)} ${s.display_name||''}`,description:`${description(s)} ${s.description||''}`};}
-  function match(s){return M.match(searchItem(s),state.query);}
+  let remembered = [], recalled = new Map(), unavailable = new Map();
+  function setChoices(choices) {
+    remembered = choices;
+    unavailable = new Map(choices.filter(choice => choice.available === false).map(choice => [choice.skill_id, choice.skill_name]));
+  }
+  function match(s){
+    if (recalled.size) {
+      const hit = recalled.get(s.id) || s.locations?.map(location => recalled.get(location.id)).find(Boolean);
+      if (hit?.choice.skill_name === s.name) return {score: 10000 + hit.strength, reasons: [hit.reason]};
+    }
+    if (unavailable.get(s.id) === s.name) return {score: 0, reasons: []};
+    return M.match(searchItem(s),state.query);
+  }
   function filtered(){
     const result=state.skills.filter(s=>{
       const scope=state.scope==='all'||(state.scope==='owned'&&owned(s))||(state.scope==='inbox'&&inbox(s))||(state.scope==='public'&&isPublic(s))||(state.scope==='favorites'&&state.favorites.has(s.name));
@@ -73,12 +85,20 @@
   }
   function persistFavorites(){try{localStorage.setItem(FAVORITES,JSON.stringify([...state.favorites]));return true;}catch{S.toast('当前浏览器无法保存收藏，本次会话仍可使用。',true);return false;}}
   function favoriteButton(s){const on=state.favorites.has(s.name);return `<button class="favorite" data-favorite="${E(s.id)}" type="button" aria-label="${on?'取消收藏':'收藏'} ${E(title(s))}" aria-pressed="${on}">${S.icon('star')}</button>`;}
-  function renderRows(){
+  function renderRows(useMemory = true){
+    const hits = useMemory ? window.PhraseMemory.recall(state.query, remembered) : [];
+    recalled = new Map(hits.map(hit => [hit.choice.skill_id, hit]));
     const items=filtered();
     $('#skills-list').innerHTML=items.length?items.map(s=>{
       const result=match(s);return `<div class="cap-row ${state.selected===s.id?'selected':''}" data-row="${E(s.id)}"><button class="cap-select" data-select="${E(s.id)}" type="button" aria-pressed="${state.selected===s.id}"><span class="cap-icon">${S.icon(icon(s))}</span><span><strong>${E(title(s))}</strong><small ${state.query?'class="search-reason"':''}>${E(state.query?`匹配：${result.reasons.join('、')||'完整关键词'}`:description(s))}</small></span></button><span class="cap-category">${E(s.category||'其他')}</span><span class="cap-state" data-kind="${inbox(s)?'inbox':owned(s)?'owned':'public'}">${E(status(s))}</span>${favoriteButton(s)}</div>`;
     }).join(''):`<div class="list-message"><strong>${state.scope==='favorites'?'这里还没有匹配的收藏':'没有找到匹配的能力'}</strong><p>${state.scope==='favorites'?'点击能力旁的星形按钮收藏；收藏仅保存在当前浏览器。':'试试更短的任务词，例如“视频”“调研”或“GitHub”，也可以清除筛选。'}</p></div>`;
     $('#skills-list').setAttribute('aria-busy','false');
+    if (!items.length && state.query.trim() && state.skills.length) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'button'; button.textContent = '用这句话按任务查找';
+      button.addEventListener('click', () => window.TaskFinder.open(state.query));
+      $('#skills-list .list-message').append(button);
+    }
     $('#result-count').textContent=`显示 ${items.length} 项 · 共 ${state.skills.length} 项当前能力`;
     document.querySelectorAll('[data-scope]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.scope===state.scope)));
     const flows=state.query.trim()?state.flows.filter(f=>M.match(f,state.query).score>0).sort((a,b)=>M.match(b,state.query).score-M.match(a,state.query).score).slice(0,2):[];
@@ -119,7 +139,8 @@
   }
   function reset(){state.query='';state.scope='all';state.category='';state.source='';state.sort='relevance';$('#search').value='';$('#category').value='';$('#source').value='';$('#sort').value='relevance';renderRows();}
   async function load(){
-    const [summary,skills,flows]=await Promise.all([S.api('/api/summary'),S.api('/api/skills?scope=all'),S.api('/api/workflows')]);
+    const [summary,skills,flows,phrases]=await Promise.all([S.api('/api/summary'),S.api('/api/skills?scope=all'),S.api('/api/workflows'),S.api('/api/task-phrases').catch(() => ({choices: []}))]);
+    setChoices(phrases.choices);
     state.summary=summary;state.skills=(skills.skills||[]).filter(s=>s.is_present);state.flows=flows.workflows||[];
     const categories=[...new Set(state.skills.map(s=>s.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
     if(!categories.includes(state.category))state.category='';
@@ -127,9 +148,32 @@
     state.selected='';renderSummary();renderRows();
   }
   function loadError(err){$('#skills-list').setAttribute('aria-busy','false');$('#skills-list').innerHTML='<p class="list-message">能力库暂时无法读取，请重试。</p>';$('#load-notice').hidden=false;$('#load-notice').innerHTML=`本地服务暂时不可用。${E(err.message)} <button type="button" id="retry">重试加载</button>`;$('#result-count').textContent='加载失败';$('#capability-detail').innerHTML='<div class="detail-placeholder">恢复连接后，能力信息会显示在这里。</div>';}
-  window.TaskFinder.configure({skills:()=>state.skills,title});
+  window.TaskFinder.configure({title, onChoices: setChoices, onLibraryReturn: renderRows});
   $('#open-task-finder').addEventListener('click',()=>window.TaskFinder.open(state.query));
-  $('#search').addEventListener('input',e=>{state.query=e.target.value;renderRows();});
+  $('#search').addEventListener('input', async e => {
+    const query = e.target.value;
+    state.query = query;
+    if (remembered.some(choice => choice.phrase === query.trim()) || window.PhraseMemory.recall(query, remembered).length) {
+      // This installation or choice might have changed in another tab since page load.
+      $('#skills-list').setAttribute('aria-busy', 'true');
+      $('#skills-list').replaceChildren();
+      try {
+        const {choices} = await S.api('/api/task-phrases');
+        if (state.query !== query) return;
+        setChoices(choices);
+      } catch {
+        if (state.query !== query) return;
+        renderRows(false);
+        return;
+      }
+    }
+    renderRows();
+  });
+  $('#search').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && state.query.trim()) {
+      e.preventDefault(); window.TaskFinder.open(state.query);
+    }
+  });
   for(const key of ['category','source','sort'])$('#'+key).addEventListener('change',e=>{state[key]=e.target.value;renderRows();});
   $('#reset').addEventListener('click',reset);
   document.addEventListener('keydown',e=>{const preparing=!$('#task-workspace').hidden,finding=!$('#task-finder').hidden;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();const input=$(preparing?'#task-goal':finding?'#finder-goal':'#search');input.focus();input.select();}if(!preparing&&!finding&&e.key==='Escape'&&$('#capability-detail').classList.contains('mobile-open')){$('#capability-detail').classList.remove('mobile-open');document.querySelector(`[data-select="${CSS.escape(state.selected)}"]`)?.focus();}});

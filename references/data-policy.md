@@ -13,14 +13,15 @@
 - A locally salted workspace fingerprint, friendly local alias, and context kind such as project or standalone. The fingerprint cannot be reversed into a path and is not intended to match across machines.
 - User-entered outcome (`solved`, `partial`, or `failed`) linked to a specific invocation when available, plus optional rating, controlled experience tags, and a short note.
 - Improvement proposal title, rationale, status, and timestamps.
+- Exact wording explicitly saved in the task finder, paired with the selected installation ID and technical name. These editable preferences live in the local `task_phrases` table. Searching or cancelling the picker creates no row.
 
 ## Never stored
 
-- User prompts or conversation messages.
+- An automatic history of task searches, user prompts, or conversation messages.
 - Model responses or generated artifacts.
 - Task-specific file contents.
 - Invocation workspace absolute paths. A path may be supplied transiently to the loopback service so it can derive the local fingerprint and alias, but the path is discarded and is not returned by usage or detail APIs.
-- Task filenames, free-form task descriptions, shell history, or command output.
+- Task filenames or free-form task descriptions in invocation records. Shell history and command output.
 - Task titles, prompts, filenames, user names, or other content encoded inside run IDs.
 - Third-party authentication tokens, credentials, or remote telemetry.
 - Contents or filenames from unrelated task workspaces. Only configured Skill folders are inspected.

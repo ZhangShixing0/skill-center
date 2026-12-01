@@ -1,6 +1,6 @@
 (function(root,factory){
-  const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.TaskMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  if(typeof module==='object'&&module.exports)module.exports=factory(require('./phrase-memory.js'));else root.TaskMatch=factory(root.PhraseMemory);
+})(typeof globalThis!=='undefined'?globalThis:this,function(memory){
   'use strict';
   const norm=value=>String(value||'').normalize('NFKC').toLowerCase().trim();
   const base=skill=>norm(skill.name).split(':').at(-1);
@@ -27,7 +27,7 @@
     for(const t of query.match(/[a-z][a-z0-9_-]{2,}/g)||[])if(!stop.has(t))set.add(t);
     return [...set].slice(0,40);
   }
-  function recommend(skills,query){
+  function matchByPurpose(skills,query){
     const q=positiveText(String(query||'').slice(0,2000));if(!q)return [];
     const available=new Set((skills||[]).filter(s=>s?.is_present).map(base));
     const terms=tokens(q),matched=routes.filter(r=>r.test.test(q)&&(!r.guard||r.guard(q))&&r.skills.some(name=>available.has(name))),byName=new Map();
@@ -66,5 +66,26 @@
     }
     return [...byName.values()].sort((a,b)=>b.score-a.score||String(a.skill.name).localeCompare(String(b.skill.name))).slice(0,3);
   }
-  return {recommend,positiveText};
+  function recommend(skills, query, choices = []) {
+    const matches = matchByPurpose(skills, query);
+    if (!Array.isArray(choices)) choices = choices ? [choices] : [];
+    if (!choices.length) return matches;
+    const installed = new Map((skills || []).filter(skill => skill?.is_present).map(skill => [skill.id, skill]));
+    const eligible = choices.filter(choice => installed.get(choice.skill_id)?.name === choice.skill_name);
+    const recalled = memory.recall(query, eligible);
+    if (!recalled.length) return matches;
+    // A direct request for a specific installed Skill takes precedence over an inferred preference.
+    const first = recalled[0].kind === 'similar' && matches[0]?.basis === '指定能力' ? [matches[0]] : [];
+    const remembered = recalled.map(hit => ({
+      skill: installed.get(hit.choice.skill_id), reason: hit.reason, memoryKind: hit.kind,
+      basis: hit.kind === 'exact' ? '本机保存的叫法' : '本机保存的相近叫法',
+    }));
+    const seen = new Set();
+    return [...first, ...remembered, ...matches].filter(item => {
+      const name = base(item.skill);
+      if (seen.has(name)) return false;
+      seen.add(name); return true;
+    }).slice(0, 3);
+  }
+  return {recommend,positiveText,rememberedReason:memory.exactReason};
 });

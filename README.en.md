@@ -25,6 +25,35 @@ Skill Center brings the inventory, use guidance, and task preparation into one p
 
 ## See it first
 
+### Teach the workbench the words you use
+
+These results came from the task finder with only the three bundled examples installed. The browser comparison started at [81a9cd7](https://github.com/ZhangShixing0/skill-center/tree/81a9cd7d188204533f9e82d645ef681c20b4f8d9). The inputs below are the exact strings to paste into the Chinese interface.
+
+| State | Exact input | Observed recommendations |
+| --- | --- | --- |
+| Before the change | 调研项目管理工具市场，比较竞品与替代方案 | `market-research` |
+| Before the change, and before saving on the new version | 看看别人都怎么做、怎么收费 | No candidates |
+| After saving and restarting both the service and the browser | 看看别人都怎么做、怎么收费 | `market-research` first, with “这是你上次为这句话选的 Skill” (“You chose this Skill for this phrase last time”) |
+| [Previous, exact-only version](https://github.com/ZhangShixing0/skill-center/tree/044410141e2d748ce2693514814b1e4fe4599f6b), after saving and restarting | 想知道同行是怎样做的、价格怎么定 | No candidates |
+| Current version, same single saved choice, paraphrased after restart | 想知道同行是怎样做的、价格怎么定 | `market-research` first. The explanation quotes the saved phrase “看看别人都怎么做、怎么收费” as similar wording. |
+| Asking to set prices for your own shop after the same restart | 帮我给自己的网店定价 | No candidates |
+
+From the repository root, start a demo in a new directory. It starts with three sample Skills. Use the same directory on subsequent runs to keep your choices.
+
+```sh
+python scripts/demo.py --profile "~/.skill-center-phrase-demo" --open
+```
+
+1. Open **按任务找能力** (find by task), paste `看看别人都怎么做、怎么收费`, and search. Select **我想用的是这个 Skill** in the empty results.
+2. Choose `market-research` and select **保存并准备任务** (save and prepare). The brief carries the original wording. If an existing draft has a different goal, **改用这个新目标** adopts the new one while keeping your materials.
+3. Press Ctrl+C, close the page, and run the same command again. Search for the same phrase to see the saved choice and its reason.
+4. Search for `想知道同行是怎样做的、价格怎么定`. Select **准备这个任务** on `market-research`. The brief uses the new wording. To save a separate preference for the new phrase, select **为这句新说法选择 Skill** and choose a Skill. The original preference still applies to its own phrase.
+5. Open **记住的叫法** and select the original phrase to reassign it (**改选 Skill**) or delete it (**删除这条叫法**). If it was your only saved phrase, deleting it returns both searches to zero candidates in the three-Skill demo.
+
+If your first search already finds a Skill, **记住这句话要用的 Skill** lets you save a preference there too. When a paraphrase matches, the explanation quotes your saved wording. If similar phrases point to different Skills, the finder shows the supported choices. A bundled Chinese synonym dictionary and common task expressions run in the browser without model downloads or API keys. A single shared word such as “price” or an unfamiliar paraphrase may yield no personalized suggestion. [Dictionary source and license](docs/third-party-notices.md)
+
+In a separate browser pass, adding `pricing-notes` with a matching description gave `market-research` first and `pricing-notes` second. After uninstalling `market-research`, only `pricing-notes` appeared. The workbench prepared a brief. **It made zero calls to Codex during the walkthrough.** Recorded usage was also zero. With the browser development dependencies installed, run `node tests/remembered-phrases.cjs` to repeat the save, restart, reassign, delete, and uninstall checks in an isolated directory. [Browser test](tests/remembered-phrases.cjs)
+
 ### What changes when I install a second skill?
 
 I searched for `market pricing benchmark` with a custom skill named `rate-check`. Its description reads “Compare pricing benchmark data from vendors.” Then I added `market-research` and repeated the same search.
@@ -105,7 +134,7 @@ After the current Agent session reloads its capabilities, use `$skill-manager` t
 | Capability | Current behavior |
 | --- | --- |
 | Capability library | Search, classify, filter by source, favorite, and inspect details in place |
-| Find by task | Local usage rules plus name/description matching with visible reasons; no model inference |
+| Find by task | Exact saved wording puts the chosen installation first. A paraphrase can recall it and the explanation quotes the wording you saved. Other candidates follow local rules and text matches. |
 | Task preparation | Carries in the original goal, creates an editable brief, preserves an explicit draft, and copies or downloads TXT |
 | Sources and inventory | Previews scan scope, separates source and authorship, groups duplicate locations, and keeps removed records |
 | Versions and review | Tracks observed versions, shows partial differences, and optionally records invocations and feedback |
@@ -116,6 +145,8 @@ The app listens only on the loopback address. It has no cloud account, team perm
 ## Security and data
 
 Users and Agents still need to review whether source material and code are safe to execute. A source label is not a security audit. Databases and personal configuration stay in the runtime directory; drafts are saved in the browser only after an explicit action. Check paths and content before sharing diagnostics or screenshots.
+
+**保存并准备任务** saves the phrase and selected installation in the local SQLite database. Searches and paraphrase comparisons stay in the browser. Exact matching ignores leading and trailing whitespace. Reassigning or deleting a saved choice also updates suggestions derived from it.
 
 See [Security and data boundaries](SECURITY.md), [Architecture and maintenance](docs/architecture.md), and [Sources and licenses](docs/third-party-notices.md).
 

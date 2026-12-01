@@ -32,9 +32,14 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    for(const width of [1440,390]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);pass('no overflow '+width);}
    await page.locator('[data-finder-choose="0"]').click();assert.equal(await page.locator('#task-goal').inputValue(),goal);assert.ok((await page.locator('#task-preview').inputValue()).includes(goal));pass('goal reaches editable brief');
    await page.locator('#task-materials').fill('示例：三款产品的公开资料链接');await page.locator('#task-save').click();await page.locator('#task-back').click();assert.equal(await page.locator('#finder-goal').inputValue(),goal);pass('return preserves task');
-   await page.locator('#finder-goal').fill('研究开源项目管理市场');await page.locator('#finder-form button[type=submit]').click();await page.locator('[data-finder-choose="0"]').click();assert.equal(await page.locator('#task-goal').inputValue(),goal);assert.ok(await page.locator('#task-incoming').isVisible());pass('existing draft is preserved');
+   await page.locator('#finder-goal').fill('研究开源项目管理市场');
+   await page.locator('#finder-form button[type=submit]').click();
+   await page.locator('[data-finder-choose="0"]').click();
+   await page.locator('#task-workspace').waitFor({state:'visible'});
+   assert.equal(await page.locator('#task-goal').inputValue(),goal);
+   assert.ok(await page.locator('#task-incoming').isVisible());pass('existing draft is preserved');
    await page.locator('#task-use-incoming').click();assert.equal(await page.locator('#task-goal').inputValue(),'研究开源项目管理市场');assert.ok((await page.locator('#task-materials').inputValue()).includes('三款产品'));pass('explicit adoption only replaces goal');
-   await page.locator('#task-back').click();await page.locator('#finder-goal').fill('量子瞬移宠物');assert.equal(await page.locator('[data-finder-choose]').count(),0);await page.locator('#finder-form button[type=submit]').click();assert.equal(await page.locator('.finder-candidate').count(),0);pass('stale choices cleared and unknown task honest');
+   await page.locator('#task-back').click();await page.locator('#finder-goal').fill('量子瞬移宠物');assert.equal(await page.locator('[data-finder-choose]').count(),0);await page.locator('#finder-form button[type=submit]').click();await page.locator('.finder-empty').waitFor();assert.equal(await page.locator('.finder-candidate').count(),0);pass('stale choices cleared and unknown task honest');
    await page.locator('[data-finder-back]').first().click();await page.locator('.cap-row .favorite').first().click();await page.locator('[data-scope=favorites]').click();assert.equal(await page.locator('.cap-row').count(),1);pass('favorites remain usable');
    await page.reload({waitUntil:'networkidle'});await page.waitForSelector('.cap-row');await page.locator('[data-scope=favorites]').click();assert.equal(await page.locator('.cap-row').count(),1);pass('favorites survive reload');
    for(const route of ['workflows.html','sources.html','insights.html','removed-skills.html','public-skills.html']){const response=await page.goto(base+'/'+route,{waitUntil:'networkidle'});assert.equal(response.status(),200);pass('route '+route);}
@@ -45,4 +50,4 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    for(let i=0;i<50&&exitCode===null;i++)await pause(100);
    if(exitCode===null)child.kill();
  }
-})().catch(error=>{console.error(error.message);process.exitCode=1;});
+})().catch(error=>{console.error(error);process.exitCode=1;});
