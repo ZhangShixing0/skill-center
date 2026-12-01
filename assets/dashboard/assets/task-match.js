@@ -4,6 +4,7 @@
   'use strict';
   const norm=value=>String(value||'').normalize('NFKC').toLowerCase().trim();
   const base=skill=>norm(skill.name).split(':').at(-1);
+  const fillerWords = new Set('an and are as at be by can do does for from how in is it me my of on or our that the their these this those to we what which you your 如何 哪些 怎么 这个 那个 这些 那些'.split(' '));
   // Explicit task routes, not model inference. Keep reasons tied to the matched operation.
   const routes=[
     {test:/github|readme|开源项目|发布仓库/,skills:['project-readme','publish-github-project'],reason:'任务涉及项目发布或仓库介绍，请先核对这项能力能覆盖的文档或发布环节。'},
@@ -30,20 +31,35 @@
     const q=positiveText(String(query||'').slice(0,2000));if(!q)return [];
     const available=new Set((skills||[]).filter(s=>s?.is_present).map(base));
     const terms=tokens(q),matched=routes.filter(r=>r.test.test(q)&&(!r.guard||r.guard(q))&&r.skills.some(name=>available.has(name))),byName=new Map();
+    // For alternatives to a known route, "market" in "supermarket" is not evidence.
+    const usefulTerms = terms.filter(term => !fillerWords.has(term));
+    const wordPatterns = new Map(usefulTerms.filter(term => /^[a-z0-9_-]+$/.test(term)).map(term =>
+      [term, new RegExp(`(?:^|[^a-z0-9])${term}(?![a-z0-9])`)]
+    ));
     for(const skill of skills||[]){
       if(!skill||!skill.is_present||!skill.id||!skill.name)continue;
       const name=base(skill),full=norm(skill.name),title=norm(skill.display_name_zh||skill.display_name),description=norm([skill.description_zh,skill.use_when_zh,skill.description].filter(Boolean).join(' '));
       const direct=matched.filter(r=>r.skills.includes(name));
-      const nameHits=terms.filter(t=>full.includes(t)||title.includes(t));
-      const hits=terms.filter(t=>description.includes(t));
+      const alternative = matched.length > 0 && direct.length === 0;
+      const matchTerms = alternative ? usefulTerms : terms;
+      const hasTerm = (text, term) => alternative && wordPatterns.has(term)
+        ? wordPatterns.get(term).test(text) : text.includes(term);
+      const nameHits=matchTerms.filter(t=>hasTerm(full,t)||hasTerm(title,t));
+      const hits=matchTerms.filter(t=>hasTerm(description,t));
+      const evidence = [...new Set([...nameHits, ...hits])];
       const exact=q===full||q===name||q===title;
-      // Explicit names and known routes outrank broad description mentions. Unmatched routes
-      // do not pull in unrelated skills merely because their long description shares words.
-      if(!exact&&!direct.length&&(matched.length||!nameHits.length&&hits.length<2))continue;
+      if (!exact && !direct.length) {
+        const named = matchTerms.includes(full) || matchTerms.includes(name) || matchTerms.includes(title);
+        const qualifies = alternative ? named || evidence.length >= 2 : nameHits.length > 0 || hits.length >= 2;
+        if (!qualifies) continue;
+      }
       const routeScore=direct.reduce((best,r)=>Math.max(best,120-r.skills.indexOf(name)*8-(r.skills[0]==='autonomous-investigation'?30:0)),0);
-      const score=(exact?300:0)+routeScore+nameHits.length*8+Math.min(hits.length,4)*2;
+      // At most 40 query terms contribute up to 328 text points. Keep exact names
+      // ahead of routed results, and routes ahead of every text-only alternative.
+      const priority = exact ? 1000 : direct.length ? 500 : 0;
+      const score=priority+routeScore+nameHits.length*8+Math.min(hits.length,4)*2;
       if(score<4)continue;
-      const reason=exact?'任务直接指定了这项能力。':direct.length?direct[0].reason:`名称或用途包含「${[...new Set([...nameHits,...hits])].slice(0,3).join('、')}」，请核对是否适合本次任务。`;
+      const reason=exact?'任务直接指定了这项能力。':direct.length?direct[0].reason:`名称或用途包含「${evidence.slice(0,3).join('、')}」，请核对是否适合本次任务。`;
       const candidate={skill,score,reason,basis:exact?'指定能力':direct.length?'已整理的用途匹配':'名称与用途文字匹配'};
       // Catalog duplicates should not consume candidate slots; retain a concrete current id.
       const previous=byName.get(name);if(!previous||score>previous.score)byName.set(name,candidate);

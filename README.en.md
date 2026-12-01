@@ -25,6 +25,21 @@ Skill Center brings the inventory, use guidance, and task preparation into one p
 
 ## See it first
 
+### What changes when I install a second skill?
+
+I searched for `market pricing benchmark` with a custom skill named `rate-check`. Its description reads “Compare pricing benchmark data from vendors.” Then I added `market-research` and repeated the same search.
+
+| Installed skills | [Before the fix](https://github.com/ZhangShixing0/skill-center/blob/29193728dbffb8928b8087a9bcc5df81610818e6/assets/dashboard/assets/task-match.js) | Now, in display order |
+| --- | --- | --- |
+| `rate-check` | `rate-check` | `rate-check` |
+| `rate-check` and `market-research` | `market-research` | `market-research`, `rate-check` |
+
+The built-in market rule still puts `market-research` first. The custom result shows the matching terms `pricing` and `benchmark`. Another tool whose description matches only `pricing` needs more evidence to qualify. The task finder displays the top three distinct results, so a fourth match stays outside the shortlist.
+
+To print both inventories' results, run `node tests/task-logic.cjs --show-install-case` from the repository root with Node.js 20 or newer. The [regression test](tests/task-logic.cjs) calls the same matcher as the browser.
+
+### Explore the workbench locally
+
 The repository includes three original examples: project README work, web experience review, and market and competitor research. They are for the first walkthrough and are not exported from the author's private capability library. The number of capabilities shown by the app depends on what you install; it never receives the Skills from the author's computer.
 
 ```sh

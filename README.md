@@ -25,6 +25,21 @@ Skill Center 把能力库存、用途说明与任务准备放在一起。你可�
 
 ## 先看演示
 
+### 加装一个 Skill，原来的候选还在吗？
+
+我用 `market pricing benchmark` 查找自定义 Skill `rate-check`，它的用途描述是 “Compare pricing benchmark data from vendors.”。接着装入 `market-research`，再查同一句话。
+
+| 已安装的 Skills | [修复前](https://github.com/ZhangShixing0/skill-center/blob/29193728dbffb8928b8087a9bcc5df81610818e6/assets/dashboard/assets/task-match.js) | 修复后，按界面顺序 |
+| --- | --- | --- |
+| `rate-check` | `rate-check` | `rate-check` |
+| `rate-check`、`market-research` | `market-research` | `market-research`、`rate-check` |
+
+预设的市场调研规则仍让 `market-research` 排第一。`rate-check` 作为备选，界面会列出它描述中命中的 `pricing` 和 `benchmark`。如果另一个工具的描述只匹配 `pricing`，仅凭这个词不足以入选。界面只展示前三个不同的候选，排第四的匹配仍在列表之外。
+
+在仓库根目录用 Node.js 20 或更新版本运行 `node tests/task-logic.cjs --show-install-case`，可打印两种技能库的实际结果。[回归用例](tests/task-logic.cjs) 调用与浏览器相同的匹配器。
+
+### 在本机试用工作台
+
 仓库包含三个原始示例：项目 README、网页体验检查、市场与竞品调研。它们用于演示和首次体验，不是从作者的私人能力库导出的内容。页面里显示的能力数量取决于你自己的安装；不会自动获得作者电脑上的 Skills。
 
 ```sh
