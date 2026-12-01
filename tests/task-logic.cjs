@@ -59,7 +59,7 @@ check('a busy query keeps curated results first and caps the list', () => {
   assert.equal(new Set(results.map(r => r.skill.name)).size, 3);
 });
 check('maximum three',()=>assert.ok(M.recommend(skills,'README 网页 市场').length<=3));
-check('only the exact saved phrase pins its current installation and keeps two normal alternatives', () => {
+check('saved wording pins its current installation and keeps two ordinary alternatives', () => {
   const target = {name: 'custom-review', id: 'chosen', is_present: 1};
   const catalog = [...skills, target, {...target, id:'other-copy'}];
   const phrase = 'README 网页 市场';
@@ -68,9 +68,50 @@ check('only the exact saved phrase pins its current installation and keeps two n
   const pinned = M.recommend(catalog, ' ' + phrase + ' ', choice);
   assert.deepEqual(pinned.map(c => c.skill.id), [target.id, ...plain.slice(0, 2).map(c => c.skill.id)]);
   assert.equal(pinned[0].reason, M.rememberedReason);
-  assert.deepEqual(M.recommend(catalog, phrase + '。', choice), M.recommend(catalog, phrase + '。'));
   assert.deepEqual(M.recommend(catalog.filter(s => s.id !== target.id), phrase, choice), plain);
   assert.deepEqual(M.recommend([...skills, {...target, name:'replacement'}], phrase, choice), plain);
+});
+const savedPhrase = '看看别人都怎么做、怎么收费';
+const asChoice = (phrase, skill) => ({phrase, skill_id:skill.id, skill_name:skill.name, available:true});
+const saved = asChoice(savedPhrase, skills[2]);
+const paraphrase = '想知道同行是怎样做的、价格怎么定';
+check('a saved task can be found without repeating its words', () => {
+  assert.deepEqual(M.recommend(skills, paraphrase), []);
+  for (const query of [paraphrase, '别家的做法和报价是怎样的', '打听一下其他公司都收多少钱', '对比一下其他商家的收费模式', '同行的商业模式和报价', 'How much do competitors charge?']) {
+    const first = M.recommend(skills, query, [saved])[0];
+    assert.equal(first?.skill.id, saved.skill_id, query);
+    assert.equal(first.memoryKind, 'similar');
+    assert.ok(first.reason.includes(savedPhrase));
+    assert.notEqual(first.reason, M.rememberedReason);
+  }
+});
+check('partial, negated, or differently directed tasks do not borrow the old choice', () => {
+  for (const query of ['价格', '帮我给自己的网店定价', '看看别人都怎么做饭', '不想知道同行如何收费', '帮我写同行的价格说明', '做个同行定价的表格', '把同行的做法和价格翻译成英文', '检查手机上的排版']) {
+    assert.ok(!M.recommend(skills, query, [saved]).some(row => row.memoryKind), query);
+  }
+});
+check('the same words in a reversed conversion describe a different task', () => {
+  const choice = asChoice('把 PDF 转成 Word', skills[1]);
+  assert.equal(M.recommend(skills, '将 PDF 转为 Word', [choice])[0]?.memoryKind, 'similar');
+  assert.ok(!M.recommend(skills, '把 Word 转成 PDF', [choice]).some(row => row.memoryKind));
+});
+check('user-installed skills and ordinary Chinese synonyms also work', () => {
+  const custom = {id:'personal', name:'my-kit', is_present:1};
+  const choice = asChoice('整理自行车的照片', custom);
+  assert.equal(M.recommend([custom], '帮忙整理脚踏车的相片', [choice])[0]?.skill.id, custom.id);
+  assert.equal(M.recommend([custom], '脚踏车相片', [asChoice('自行车照片', custom)])[0]?.skill.id, custom.id);
+  assert.equal(M.recommend([custom], '相片', [asChoice('照片', custom)])[0]?.skill.id, custom.id);
+  assert.deepEqual(M.recommend([{...custom,id:'other'}], '帮忙整理脚踏车的相片', [choice]), []);
+});
+check('similar memories preserve distinct choices, exact override wins, and removal takes effect', () => {
+  const alternate = asChoice('打听同行的报价和做法', skills[1]);
+  const query = '别家的价格和做法';
+  const recalled = choices => M.recommend(skills, query, choices).filter(item => item.memoryKind);
+  assert.deepEqual(new Set(recalled([saved, alternate]).map(item => item.skill.id)), new Set([skills[1].id, skills[2].id]));
+  assert.deepEqual(recalled([saved, alternate]), recalled([alternate, saved]));
+  assert.equal(recalled([alternate, saved, asChoice(query, skills[0])])[0].reason, M.rememberedReason);
+  assert.equal(recalled([{...saved, available:false}]).length, 0);
+  assert.deepEqual(recalled([]), []);
 });
 check('curated source',()=>assert.equal(B.guideFor(skills[0]).kind,'curated'));
 check('generic source',()=>assert.equal(B.guideFor({name:'custom'}).kind,'generic'));

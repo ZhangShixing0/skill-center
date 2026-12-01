@@ -1,6 +1,6 @@
 (function(root,factory){
-  const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.TaskMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  if(typeof module==='object'&&module.exports)module.exports=factory(require('./phrase-memory.js'));else root.TaskMatch=factory(root.PhraseMemory);
+})(typeof globalThis!=='undefined'?globalThis:this,function(memory){
   'use strict';
   const norm=value=>String(value||'').normalize('NFKC').toLowerCase().trim();
   const base=skill=>norm(skill.name).split(':').at(-1);
@@ -66,18 +66,26 @@
     }
     return [...byName.values()].sort((a,b)=>b.score-a.score||String(a.skill.name).localeCompare(String(b.skill.name))).slice(0,3);
   }
-  const rememberedReason = '这是你上次为这句话选的 Skill';
-  function recommend(skills, query, choice) {
+  function recommend(skills, query, choices = []) {
     const matches = matchByPurpose(skills, query);
-    if (!choice || choice.phrase !== String(query || '').trim()) return matches;
-    // Bind to the chosen installation, including its technical name in case the
-    // directory has been reused. Never transfer a preference to a namesake.
-    const selected = (skills || []).find(skill => skill?.is_present &&
-      skill.id === choice.skill_id && skill.name === choice.skill_name);
-    if (!selected) return matches;
-    return [{
-      skill: selected, reason: rememberedReason, basis: '本机保存的叫法',
-    }, ...matches.filter(match => base(match.skill) !== base(selected))].slice(0, 3);
+    if (!Array.isArray(choices)) choices = choices ? [choices] : [];
+    if (!choices.length) return matches;
+    const installed = new Map((skills || []).filter(skill => skill?.is_present).map(skill => [skill.id, skill]));
+    const eligible = choices.filter(choice => installed.get(choice.skill_id)?.name === choice.skill_name);
+    const recalled = memory.recall(query, eligible);
+    if (!recalled.length) return matches;
+    // A direct request for a specific installed Skill takes precedence over an inferred preference.
+    const first = recalled[0].kind === 'similar' && matches[0]?.basis === '指定能力' ? [matches[0]] : [];
+    const remembered = recalled.map(hit => ({
+      skill: installed.get(hit.choice.skill_id), reason: hit.reason, memoryKind: hit.kind,
+      basis: hit.kind === 'exact' ? '本机保存的叫法' : '本机保存的相近叫法',
+    }));
+    const seen = new Set();
+    return [...first, ...remembered, ...matches].filter(item => {
+      const name = base(item.skill);
+      if (seen.has(name)) return false;
+      seen.add(name); return true;
+    }).slice(0, 3);
   }
-  return {recommend,positiveText,rememberedReason};
+  return {recommend,positiveText,rememberedReason:memory.exactReason};
 });

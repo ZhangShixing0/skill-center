@@ -74,28 +74,40 @@ async function main() {
     await page.locator('.finder-candidate, .finder-empty').first().waitFor();
     return page.locator('.finder-skill-name').allTextContents();
   }
-  async function choose(name, edit = false) {
-    await page.getByRole('button', {name: edit ? '改选 Skill' : '我想用的是这个 Skill', exact: true}).click();
-    assert.equal(await page.locator('#phrase-text').textContent(), phrase);
+  async function choose(name, button = '我想用的是这个 Skill', wording = phrase) {
+    await page.getByRole('button', {name: button, exact: true}).click();
+    assert.equal(await page.locator('#phrase-text').textContent(), wording);
     const option = page.locator('#phrase-skill option').filter({hasText: name});
     await page.getByLabel('已安装的 Skill', {exact: true}).selectOption(await option.getAttribute('value'));
     await page.getByRole('button', {name: '保存并准备任务'}).click();
     await page.locator('#task-preview').waitFor();
-    assert.equal(await page.locator('#task-goal').inputValue(), phrase);
+    if (await page.locator('#task-incoming').isVisible()) {
+      assert.ok((await page.locator('#task-incoming').innerText()).includes(wording));
+      await page.locator('#task-use-incoming').click();
+    }
+    assert.equal(await page.locator('#task-goal').inputValue(), wording);
     const brief = await page.locator('#task-preview').inputValue();
-    assert.ok(brief.includes('$' + name) && brief.includes(phrase));
+    assert.ok(brief.includes('$' + name) && brief.includes(wording));
     await page.locator('#task-back').click();
   }
   async function rescan(count) {
     await page.locator('[data-finder-back]').first().click();
     await page.locator('#search').fill('');
+    const scan = page.waitForResponse(response => response.url() === origin + '/api/scan' && response.request().method() === 'POST');
     await page.getByRole('button', {name: '刷新本地索引'}).click();
-    await page.waitForFunction(expected => document.querySelectorAll('.cap-row').length === expected, count);
+    assert.equal((await scan).status(), 200);
+    await page.waitForFunction(expected => !document.querySelector('#scan').disabled && document.querySelectorAll('.cap-row').length === expected, count);
     await page.getByRole('button', {name: '按任务找能力', exact: true}).click();
   }
   try {
     await start();
     const control = await search(formal);
+    const saveKnown = '记住这句话要用的 Skill';
+    assert.equal(await page.getByRole('button', {name:saveKnown, exact:true}).count(), 1);
+    await choose('market-research', saveKnown, formal);
+    assert.deepEqual(await search(formal), ['market-research']);
+    await page.getByRole('button', {name:'删除这条叫法'}).click();
+    await page.getByRole('button', {name:saveKnown, exact:true}).waitFor();
     const empty = await search(phrase);
     assert.deepEqual(control, ['market-research']);
     assert.deepEqual(empty, []);
@@ -126,20 +138,51 @@ async function main() {
     assert.equal(reason, '这是你上次为这句话选的 Skill');
     if (capture) await page.locator('.finder-candidate').first().screenshot({path:path.join(capture, 'phrase-after-restart.png')});
     const similar = await search(paraphrase);
-    assert.deepEqual(similar, []);
-    console.log(JSON.stringify({afterRestart, reason, paraphrase, recommendations: similar}));
+    assert.deepEqual(similar, ['market-research']);
+    const similarReason = await page.locator('.finder-reason').first().innerText();
+    assert.ok(similarReason.includes(phrase));
+    assert.notEqual(similarReason, reason);
+    if (capture) await page.locator('.finder-candidate').first().screenshot({path:path.join(capture, 'similar-phrase.png')});
+    await page.locator('[data-finder-choose]').first().click();
+    await page.locator('#task-workspace').waitFor({state:'visible'});
+    assert.equal(await page.locator('#task-goal').inputValue(), paraphrase);
+    assert.ok((await page.locator('#task-preview').inputValue()).includes('$market-research'));
+    await page.locator('#task-back').click();
+    assert.deepEqual(await page.locator('#remembered-list button').allTextContents(), [phrase]);
+    const ownPricing = await search('帮我给自己的网店定价');
+    assert.deepEqual(ownPricing, []);
+    console.log(JSON.stringify({afterRestart, reason, paraphrase, recommendations:similar, similarReason, ownPricing}));
+
+    // An inferred suggestion can be corrected without changing the original phrase.
+    await search(paraphrase);
+    await choose('web-ui-review', '为这句新说法选择 Skill', paraphrase);
+    assert.deepEqual(await search(paraphrase), ['web-ui-review']);
+    assert.equal(await page.locator('.finder-reason').innerText(), reason);
+    assert.deepEqual(await search(phrase), ['market-research']);
+    const ambiguous = await search('别家的价格和做法');
+    assert.deepEqual(new Set(ambiguous), new Set(['market-research', 'web-ui-review']));
+    assert.match(await page.locator('.finder-result-note').innerText(), /选过不同的 Skill/);
+    await search(paraphrase);
+    await page.getByRole('button', {name:'删除这条叫法'}).click();
+    await page.getByRole('button', {name:'为这句新说法选择 Skill'}).waitFor();
+    assert.deepEqual(await search(paraphrase), ['market-research']);
     await page.locator('[data-finder-back]').first().click();
+    await page.locator('#search').fill(paraphrase);
+    assert.ok((await page.locator('.cap-row').first().innerText()).includes(similarReason));
     await page.locator('#search').fill(phrase);
     assert.ok((await page.locator('.cap-row').first().innerText()).includes(reason));
     await page.locator('#search').press('Enter');
     await page.locator('.finder-candidate').waitFor();
-    await choose('web-ui-review', true);
+    await choose('web-ui-review', '改选 Skill');
+    assert.deepEqual(await search(paraphrase), ['web-ui-review']);
     assert.deepEqual(await search(phrase), ['web-ui-review']);
     await page.getByRole('button', {name: '删除这条叫法'}).click();
     await page.locator('.finder-empty').waitFor();
     await stop();
     await start();
     assert.deepEqual(await search(phrase), []);
+    assert.deepEqual(await search(paraphrase), []);
+    await search(phrase);
     console.log(JSON.stringify({reassigned: 'web-ui-review', afterDeleteAndRestart: []}));
 
     await choose('market-research');
@@ -153,6 +196,7 @@ async function main() {
     assert.equal(await page.locator('.finder-reason').first().innerText(), reason);
 
     fs.unlinkSync(path.join(skills, 'market-research', 'SKILL.md'));
+    assert.ok(!(await search(paraphrase)).includes('market-research'));
     await page.locator('[data-finder-back]').first().click();
     await page.locator('#search').fill(phrase);
     await page.waitForFunction(() => document.querySelector('#skills-list').getAttribute('aria-busy') === 'false');
@@ -162,6 +206,7 @@ async function main() {
     await rescan(3);
     await stop();
     await start();
+    assert.ok(!(await search(paraphrase)).includes('market-research'));
     const afterUninstall = await search(phrase);
     assert.deepEqual(afterUninstall, ['pricing-notes']);
     assert.ok(!(await page.locator('.finder-reason').innerText()).includes(reason));

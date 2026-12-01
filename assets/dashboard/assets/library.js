@@ -54,16 +54,17 @@
   const icon=s=>/voice|audio/.test(s.name)?'mic':/video|image|html|figure/.test(s.name)?'image':/research|investigation|market|paper/.test(s.name)?'compass':/github|code|app|frontend/.test(s.name)?'code':'book';
   const safeURL=value=>{try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:'';}catch{return '';}};
   function searchItem(s){return {...s,display_name:`${title(s)} ${s.display_name||''}`,description:`${description(s)} ${s.description||''}`};}
-  let remembered = new Map();
+  let remembered = [], recalled = new Map(), unavailable = new Map();
   function setChoices(choices) {
-    remembered = new Map(choices.map(choice => [choice.phrase, choice]));
+    remembered = choices;
+    unavailable = new Map(choices.filter(choice => choice.available === false).map(choice => [choice.skill_id, choice.skill_name]));
   }
   function match(s){
-    const choice = remembered.get(state.query.trim());
-    if (choice?.skill_name === s.name && (choice.skill_id === s.id || s.locations?.some(location => location.id === choice.skill_id))) {
-      if (choice.available !== false) return {score: Infinity, reasons: [window.TaskMatch.rememberedReason]};
-      if (choice.skill_id === s.id) return {score: 0, reasons: []};
+    if (recalled.size) {
+      const hit = recalled.get(s.id) || s.locations?.map(location => recalled.get(location.id)).find(Boolean);
+      if (hit?.choice.skill_name === s.name) return {score: 10000 + hit.strength, reasons: [hit.reason]};
     }
+    if (unavailable.get(s.id) === s.name) return {score: 0, reasons: []};
     return M.match(searchItem(s),state.query);
   }
   function filtered(){
@@ -84,7 +85,9 @@
   }
   function persistFavorites(){try{localStorage.setItem(FAVORITES,JSON.stringify([...state.favorites]));return true;}catch{S.toast('当前浏览器无法保存收藏，本次会话仍可使用。',true);return false;}}
   function favoriteButton(s){const on=state.favorites.has(s.name);return `<button class="favorite" data-favorite="${E(s.id)}" type="button" aria-label="${on?'取消收藏':'收藏'} ${E(title(s))}" aria-pressed="${on}">${S.icon('star')}</button>`;}
-  function renderRows(){
+  function renderRows(useMemory = true){
+    const hits = useMemory ? window.PhraseMemory.recall(state.query, remembered) : [];
+    recalled = new Map(hits.map(hit => [hit.choice.skill_id, hit]));
     const items=filtered();
     $('#skills-list').innerHTML=items.length?items.map(s=>{
       const result=match(s);return `<div class="cap-row ${state.selected===s.id?'selected':''}" data-row="${E(s.id)}"><button class="cap-select" data-select="${E(s.id)}" type="button" aria-pressed="${state.selected===s.id}"><span class="cap-icon">${S.icon(icon(s))}</span><span><strong>${E(title(s))}</strong><small ${state.query?'class="search-reason"':''}>${E(state.query?`匹配：${result.reasons.join('、')||'完整关键词'}`:description(s))}</small></span></button><span class="cap-category">${E(s.category||'其他')}</span><span class="cap-state" data-kind="${inbox(s)?'inbox':owned(s)?'owned':'public'}">${E(status(s))}</span>${favoriteButton(s)}</div>`;
@@ -150,7 +153,7 @@
   $('#search').addEventListener('input', async e => {
     const query = e.target.value;
     state.query = query;
-    if (remembered.has(query.trim())) {
+    if (remembered.some(choice => choice.phrase === query.trim()) || window.PhraseMemory.recall(query, remembered).length) {
       // This installation or choice might have changed in another tab since page load.
       $('#skills-list').setAttribute('aria-busy', 'true');
       $('#skills-list').replaceChildren();
@@ -160,7 +163,8 @@
         setChoices(choices);
       } catch {
         if (state.query !== query) return;
-        remembered.delete(query.trim());
+        renderRows(false);
+        return;
       }
     }
     renderRows();

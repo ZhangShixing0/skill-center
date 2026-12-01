@@ -52,20 +52,29 @@
   }
   function renderResults() {
     const choice = choices.find(item => item.phrase === lastQuery);
-    candidates = window.TaskMatch.recommend(catalog, lastQuery, choice);
+    candidates = window.TaskMatch.recommend(catalog, lastQuery, choices);
+    const similar = candidates.filter(item => item.memoryKind === 'similar');
     $('#phrase-editor').hidden = true;
     const selected = choice && catalog.find(s => s.id === choice.skill_id && s.name === choice.skill_name);
-    $('#finder-choice-actions').innerHTML = choice ? `
-      ${selected ? '' : `<p>上次选择的 <code>${E(choice.skill_name)}</code> 已不在当前安装列表。</p>`}
-      ${catalog.length ? '<button class="button" type="button" data-correct>改选 Skill</button>' : ''}
-      <button type="button" class="text-action" id="forget-phrase">删除这条叫法</button>` : '';
+    const actions = $('#finder-choice-actions');
+    if (choice) {
+      actions.innerHTML = `${selected ? '' : `<p>上次选择的 <code>${E(choice.skill_name)}</code> 已不在当前安装列表。</p>`}
+        ${catalog.length ? '<button class="button" type="button" data-correct>改选 Skill</button>' : ''}
+        <button type="button" class="text-action" id="forget-phrase">删除这条叫法</button>`;
+    } else if (candidates.length) {
+      const label = similar.length ? '为这句新说法选择 Skill' : '记住这句话要用的 Skill';
+      actions.innerHTML = `<button class="button" type="button" data-correct>${label}</button>`;
+    } else {
+      actions.replaceChildren();
+    }
     $('#finder-result-status').textContent=candidates.length?`找到 ${candidates.length} 项可先了解的能力`:'暂时没有找到合适的能力';
     if(!candidates.length){
       $('#finder-results').innerHTML=`<div class="finder-empty"><h2>${catalog.length ? '没有匹配这句话的 Skill' : '还没有可选的 Skill'}</h2><p>${catalog.length ? '如果你知道要用哪项能力，可以从已安装的 Skills 中选择，并记住这句叫法。' : '安装 Skill 后，返回能力库刷新本地索引。'}</p>
         ${!choice && catalog.length ? '<button type="button" class="button button-primary" data-correct>我想用的是这个 Skill</button>' : ''}
         <button type="button" class="button" id="finder-edit">修改任务描述</button><button type="button" class="button" data-finder-back>浏览全部能力</button></div>`;return;
     }
-    $('#finder-results').innerHTML=`<p class="finder-result-note">先选最适合当前这一步的能力。多个候选可能负责不同环节，请按用途选择。</p><div class="finder-candidates">${candidates.map((c,i)=>{
+    const note = similar.length > 1 ? '你为几句相近的话选过不同的 Skill，请选这次想用的一个。' : '先选最适合当前这一步的能力。多个候选可能负责不同环节，请按用途选择。';
+    $('#finder-results').innerHTML=`<p class="finder-result-note">${note}</p><div class="finder-candidates">${candidates.map((c,i)=>{
       const g=window.TaskBrief.guideFor(c.skill),name=options.title(c.skill);
       return `<article class="finder-candidate" aria-labelledby="finder-title-${i}"><div class="finder-candidate-main"><h2 id="finder-title-${i}">${E(name)}</h2><p class="finder-skill-name">${E(c.skill.name)}</p><p class="finder-reason">${E(c.reason)}</p><p class="finder-basis">依据：${E(c.basis)} · 当前本地索引</p><details><summary>核对适用场景与交付</summary><p>${E(g.when.join('；'))}</p><ul>${g.outputs.map(x=>`<li>${E(x)}</li>`).join('')}</ul></details></div><div class="finder-preparation"><h3>开始前准备</h3><ul>${g.inputs.map(x=>`<li>${E(x)}</li>`).join('')}</ul><p class="finder-guide-note">${g.kind==='curated'?'按本地说明整理；可在下一步补充材料。':'通用准备建议，具体要求以原始说明为准。'}</p><button type="button" class="button ${i===0?'button-primary':''}" data-finder-choose="${i}" aria-label="使用${E(name)}准备任务">准备这个任务 ${S.icon('arrow')}</button></div></article>`;
     }).join('')}</div>`;
@@ -148,7 +157,7 @@
       <form id="phrase-editor" class="phrase-editor" hidden>
         <h2>我想用的是这个 Skill</h2><p id="phrase-text" class="phrase-text"></p>
         <label for="phrase-skill">已安装的 Skill</label><select id="phrase-skill" class="field" required></select>
-        <p class="task-help">保存到这台电脑。下次输入同一句话，选中的 Skill 会排在第一位。</p>
+        <p class="task-help">保存到这台电脑。下次输入原句，这项 Skill 会排第一。换个相近的说法，也会参考这次选择。</p>
         <button type="submit" class="button button-primary" id="phrase-save" disabled>保存并准备任务</button>
         <button type="button" class="text-action" id="phrase-cancel">取消</button>
       </form>
